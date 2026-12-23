@@ -89,13 +89,13 @@ def curve(trips, path):
         pts = [(n, 100 * g.mean()) for n, g in pts if g is not None]
         ax.plot(*zip(*pts), color=COLOUR[m], lw=2, marker="o", ms=8, mec="white", mew=1.5, label=NAME[m], zorder=4 if m == "tabpfn" else 3)
         ends.append((m, pts))
-    for m, dy in (("leg-sweep", 1.0), ("robust", 1.0)):
+    for m, dy, va in (("leg-sweep", 0.8, "bottom"), ("robust", -0.8, "top")):
         g = trips.grid(m)
         if g is not None:
             ax.axhline(100 * g.mean(), color=MUTED, lw=1.5, dashes=(6, 4), zorder=1)
-            ax.text(205, 100 * g.mean() + dy, f"{NAME[m]} {100 * g.mean():.0f}%", fontsize=8.5, color=MUTED)
+            ax.text(2750, 100 * g.mean() + dy, f"{NAME[m]} {100 * g.mean():.0f}%", fontsize=8.5, color=MUTED, ha="center", va=va)
     for n, y in ends[-1][1]:
-        ax.text(n, y + 1.6, f"{y:.0f}%", ha="center", fontsize=9.5, color=INK, fontweight="bold", zorder=5)
+        ax.text(n, y + 1.6, f"{y:.0f}%", ha="center", fontsize=9.5, color=INK, fontweight="bold", zorder=5, bbox=dict(fc="white", ec="none", pad=1))
     ax.set_xscale("log")
     ax.set_xticks([200, 800, 9600], ["200", "800", "9,600"])
     ax.minorticks_off()
@@ -105,7 +105,9 @@ def curve(trips, path):
     style(ax)
     ax.set_xlabel("past trips in the log", color=MUTED, fontsize=9)
     ax.set_ylabel("parcels delivered, %", color=MUTED, fontsize=9)
-    ax.legend(frameon=False, fontsize=9, loc="lower right", labelcolor=INK)
+    order = ["tabpfn", "kriging", "lgb", "mlp"]
+    lines = dict(zip([l.get_label() for l in ax.get_lines()], ax.get_lines()))
+    ax.legend([lines[NAME[m]] for m in order], [NAME[m] for m in order], frameon=False, fontsize=9, loc="lower right", labelcolor=INK)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)

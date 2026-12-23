@@ -12,9 +12,9 @@
 | Extra trees, tuned | 70.4% | +6.0 [+3.3, +9.1] |
 | Neural network, tuned | 67.6% | +8.8 [+2.9, +15.6] |
 | Leg lookup from the same trips* | 68.0% | +8.4 [+3.5, +14.1] |
-| Leg lookup from the sweep* | 77.1% | -0.7 [-3.3, +2.1] |
-| List of proven gaits (sweep) | 66.8% | +9.6 [+6.2, +13.2] |
-| Gaussian-process search (sweep) | 63.5% | +12.9 [+8.8, +16.9] |
+| Leg lookup from the sweep* | 78.9% | -2.5 [-6.0, +0.8] |
+| List of proven gaits (sweep) | 67.3% | +9.1 [+5.7, +12.4] |
+| Gaussian-process search (sweep) | 68.0% | +8.5 [+5.3, +11.7] |
 | Best single gait (sweep) | 60.3% | +16.1 [+11.8, +20.4] |
 | Usual gait | 41.4% | +35.0 [+29.1, +41.0] |
 
@@ -48,7 +48,7 @@ With 9,600 trips, TabPFN-4 minus: Gaussian process, tuned +4.0 [+1.8, +6.2]; Lig
 
 | Weak leg | Strength left | Robots | Usual gait | Best single gait (sweep) | Leg lookup from the sweep* | Gaussian process, tuned | TabPFN-4, defaults |
 |---|---|---|---|---|---|---|---|
-| FL | 62% to 85% | 22 | 56.8% | 61.4% | 71.6% | 58.0% | 61.1% |
-| FR | 62% to 85% | 33 | 54.5% | 66.7% | 74.6% | 77.1% | 79.9% |
-| RL | 54% to 75% | 17 | 8.1% | 44.1% | 66.9% | 62.5% | 65.4% |
-| RR | 54% to 75% | 24 | 32.8% | 62.0% | 92.7% | 82.3% | 93.5% |
+| FL | 62% to 85% | 22 | 56.8% | 61.4% | 79.0% | 58.0% | 61.1% |
+| FR | 62% to 85% | 33 | 54.5% | 66.7% | 83.0% | 77.1% | 79.9% |
+| RL | 54% to 75% | 17 | 8.1% | 44.1% | 50.7% | 62.5% | 65.4% |
+| RR | 54% to 75% | 24 | 32.8% | 62.0% | 93.2% | 82.3% | 93.5% |
