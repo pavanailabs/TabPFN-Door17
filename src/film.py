@@ -10,9 +10,22 @@ import numpy as np
 
 import course
 import limp
-from render import add_route
 
 RED = (0.90, 0.12, 0.10, 1)
+
+
+def add_route(scene, route):
+    """Aisle edges and the dock, drawn as thin boxes."""
+    def box(x, y, th, size, rgba):
+        if scene.ngeom < scene.maxgeom:
+            m = np.array([[np.cos(th), -np.sin(th), 0], [np.sin(th), np.cos(th), 0], [0, 0, 1]])
+            mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_BOX, np.array(size), np.array([x, y, size[2]]), m.ravel(), np.array(rgba, np.float32))
+            scene.ngeom += 1
+    for i in range(0, len(route.k), 25):
+        for side in (-1, 1):
+            off = side * (course.AISLE + 0.12)
+            box(route.x[i] - off * np.sin(route.th[i]), route.y[i] + off * np.cos(route.th[i]), route.th[i], (0.13, 0.02, 0.05), (0.85, 0.45, 0.12, 1))
+    box(route.x[-1], route.y[-1], route.th[-1], (course.DOCK, course.AISLE, 0.002), (0.20, 0.65, 0.35, 1))
 
 
 def paint(model, leg):
