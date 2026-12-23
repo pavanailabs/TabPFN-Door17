@@ -81,7 +81,7 @@ def sweep(robots, trips, out, workers):
 
 def _logged(job):
     robot, k = job
-    rng = np.random.default_rng(9_000_000 + 100 * robot + k)
+    rng = np.random.default_rng([robot, k, 1])  # its own stream: the site is drawn from the trip's seed
     u = {n: float(rng.uniform(*r)) for n, r in KNOBS.items()}
     u["budget"] = float(np.exp(rng.uniform(*np.log(KNOBS["budget"]))))
     return dict(robot=robot, trip=k) | u | trial(u, 9_000_000 + 100 * robot + k, injury(robot))

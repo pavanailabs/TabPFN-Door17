@@ -62,7 +62,7 @@ class Delivery:
     def __init__(self, world, route, noise=True, visual=False):
         self.robot, self.route = Robot(world, noise, visual), route
         self.s, self.cross, self.v = 0.0, 0.0, 0.0
-        self.rng = np.random.default_rng(world.seed + 31)
+        self.rng = np.random.default_rng([world.seed, 3])
         self.localise()
         march = []
         for k in range(50):  # march on the spot for a second, then take the parcel

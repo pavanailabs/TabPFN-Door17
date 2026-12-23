@@ -134,7 +134,7 @@ def build(world, visual=False):
 class Robot:
     def __init__(self, world, noise=True, visual=False):
         self.world, self.noise = world, noise
-        self.rng = np.random.default_rng(world.seed)
+        self.rng = np.random.default_rng([world.seed, 2])
         self.model = build(world, visual).compile()
         self.data = mujoco.MjData(self.model)
         m = self.model

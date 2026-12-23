@@ -127,6 +127,33 @@ class Table:
         return picks
 
 
+class LegLookup:
+    """What an engineer would write: name the weak leg from the march, then use the gait that suits that leg.
+
+    The marches used to learn the four signatures come with the weak leg's name, which no other method is given.
+    """
+
+    def __init__(self, marches, gait_for=None, log=None, pool=None):
+        from sklearn.neighbors import KNeighborsClassifier
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        self.name = make_pipeline(StandardScaler(), KNeighborsClassifier(7)).fit(marches[SAG], marches.robot.map(lambda r: injury(r)[0]))
+        self.guess = {}
+        if gait_for is None:  # smooth the logged trips of robots with the same weak leg over the gaits
+            legs, tried, y = self.name.predict(log[SAG]), unit(log), score(log.arrived, log.done)
+            d = ((unit(pool)[:, None] - tried[None]) ** 2).sum(-1)
+            gait_for = {}
+            for leg in np.unique(legs):
+                w = np.exp(-d[:, legs == leg] / (2 * 0.25**2))
+                gait_for[leg] = int(((w @ y[legs == leg] + 3 * y.mean()) / (w.sum(1) + 3)).argmax())
+        self.gait_for = gait_for
+
+    def pick_all(self, past, now):
+        legs = self.name.predict(pd.DataFrame(list(now.values()))[SAG])
+        self.guess = dict.fromkeys(now, np.nan)
+        return {r: self.gait_for[leg] for r, leg in zip(now, legs)}
+
+
 def _trial(job):
     gait, seed, weak = job
     return trial(gait, seed, weak)
@@ -141,13 +168,13 @@ def live(robots, method, pool, trips, executor, first_seed=8_000_000):
     gaits, past, rows = pool.to_dict("records"), {r: [] for r in robots}, []
     for k in range(trips):
         seeds = {r: first_seed + 1000 * r + k for r in robots}
-        if isinstance(method, Table):
+        if hasattr(method, "pick_all"):
             felt = executor.map(_march, [(seeds[r], injury(r)) for r in robots], chunksize=4)
             picks = method.pick_all(past, {r: route_facts(seeds[r]) | f for r, f in zip(robots, felt)})
         else:
             picks = {r: method[r].pick([(p["gait"], p["arrived"], p["done"]) for p in past[r]]) for r in robots}
         for r, out in zip(robots, executor.map(_trial, [(gaits[picks[r]], seeds[r], injury(r)) for r in robots])):
-            guess = method.guess[r] if isinstance(method, Table) else np.nan
+            guess = method.guess[r] if hasattr(method, "pick_all") else np.nan
             past[r].append(out | gaits[picks[r]] | {"gait": picks[r], "guess": guess})
             rows.append(dict(robot=r, trip=k, gait=picks[r], guess=guess) | out)
     return pd.DataFrame(rows)
