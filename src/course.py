@@ -59,7 +59,7 @@ def wrap(a):
 class Delivery:
     """One trip. The caller sets speed and gait; steering is the same for everyone."""
 
-    def __init__(self, world, route, noise=True, visual=False):
+    def __init__(self, world, route, noise=True, visual=False, watch=None):
         self.robot, self.route = Robot(world, noise, visual), route
         self.s, self.cross, self.v = 0.0, 0.0, 0.0
         self.rng = np.random.default_rng([world.seed, 3])
@@ -69,6 +69,8 @@ class Delivery:
             self.robot.step(command(0.0))
             if k >= 20:
                 march.append(self.robot.err[0] + self.robot.rng.normal(0, 0.01, 12))
+            if watch:
+                watch(self, True)
         self.march = np.mean(march, 0)  # how far each joint sags below where it was told to be
         place(self.robot)
 

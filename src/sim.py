@@ -106,6 +106,8 @@ def build(world, visual=False):
     if visual:
         spec.visual.global_.offwidth, spec.visual.global_.offheight = 1920, 1080
         spec.visual.headlight.ambient = [0.35, 0.35, 0.35]
+        spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                         rgb1=[0.86, 0.89, 0.92], rgb2=[0.55, 0.62, 0.70], width=256, height=1536)
         w.add_light(pos=[0, 0, 6], dir=[0, 0, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL, castshadow=True)
     x = -2.0
     for i, (length, mu, look) in enumerate(world.floor):
@@ -127,7 +129,7 @@ def build(world, visual=False):
     parcel = w.add_body(name="parcel", pos=[0, 0, 0.34 + TRAY_Z + 0.004 + world.parcel_size[2]])
     parcel.add_freejoint()
     parcel.add_geom(name="parcel", type=mujoco.mjtGeom.mjGEOM_BOX, size=world.parcel_size, mass=world.parcel_mass,
-                    friction=[0.6, 0.005, 0.0001], condim=3, rgba=[0.80, 0.16, 0.15, 1])
+                    friction=[0.6, 0.005, 0.0001], condim=3, rgba=[0.76, 0.57, 0.36, 1])
     return spec
 
 
