@@ -64,16 +64,25 @@ class Rule:
 class Risk:
     """Score every candidate command: seconds gained by going faster against the risk of losing the parcel."""
 
-    def __init__(self, model, caution=1.0, trips=None, drop=()):
+    def __init__(self, model, caution=1.0, trips=None, drop=(), new_logs=None, new_trips=0, keep_old=True, draw=0):
         X, df = load_logs(trips=trips)
+        y = df.lost
+        if new_logs:  # a few trips on the changed robot, marked as such
+            N, dn = load_logs(new_logs)
+            chosen = np.random.default_rng(draw).choice(dn.trip.unique()[:200], new_trips, replace=False)
+            mine = dn.trip.isin(chosen)
+            X = pd.concat([X.assign(changed=0)] * keep_old + [N[mine].assign(changed=1)], ignore_index=True)
+            y = pd.concat([y] * keep_old + [dn.lost[mine]], ignore_index=True)
         self.cols = [c for c in X if c not in drop]
-        self.model, self.caution = model.fit(X[self.cols], df.lost) or model, caution
+        model.fit(X[self.cols], y)
+        self.model, self.caution = model, caution
         self.commands = pd.DataFrame(CANDIDATES)
         self.risks = []
 
     def __call__(self, rows):
         n = len(CANDIDATES)
         X = pd.DataFrame(rows).loc[np.repeat(np.arange(len(rows)), n)].reset_index(drop=True)
+        X["changed"] = 1  # only read by a model that was given new logs
         X[ACTIONS] = np.tile(self.commands[ACTIONS].to_numpy(), (len(rows), 1))
         p = self.model.predict_proba(X[self.cols])[:, 1].reshape(-1, n)
         gain = np.array([r["gain"] for r in rows])
