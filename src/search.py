@@ -127,6 +127,7 @@ class Table:
                 q = q + self.K[:, g] @ np.linalg.solve(self.K[np.ix_(g, g)] + 0.35**2 * np.eye(len(g)), off)
             picks[r] = int(q.argmax())
         self.guess = {r: float(q[picks[r]]) for r, q in zip(robots, guess.reshape(-1, n))}
+        self.scores = dict(zip(robots, guess.reshape(-1, n)))
         return picks
 
 
@@ -185,17 +186,17 @@ class Remembered:
         return [json.loads(have[k]) for k in keys]
 
 
-def live(robots, method, pool, trips, executor, first_seed=8_000_000):
+def live(robots, method, pool, trips, executor, first_seed=8_000_000, weak=injury):
     """Every robot makes `trips` real deliveries, choosing a gait before each."""
     gaits, past, rows, seen = pool.to_dict("records"), {r: [] for r in robots}, [], Remembered()
     for k in range(trips):
         seeds = {r: first_seed + 1000 * r + k for r in robots}
         if hasattr(method, "pick_all"):
-            felt = seen.map(_march, [(seeds[r], injury(r)) for r in robots], executor)
+            felt = seen.map(_march, [(seeds[r], weak(r)) for r in robots], executor)
             picks = method.pick_all(past, {r: route_facts(seeds[r]) | f for r, f in zip(robots, felt)})
         else:
             picks = {r: method[r].pick([(p["gait"], p["arrived"], p["done"]) for p in past[r]]) for r in robots}
-        for r, out in zip(robots, seen.map(_trial, [(gaits[picks[r]], seeds[r], injury(r)) for r in robots], executor)):
+        for r, out in zip(robots, seen.map(_trial, [(gaits[picks[r]], seeds[r], weak(r)) for r in robots], executor)):
             guess = method.guess[r] if hasattr(method, "pick_all") else np.nan
             past[r].append(out | gaits[picks[r]] | {"gait": picks[r], "guess": guess})
             rows.append(dict(robot=r, trip=k, gait=picks[r], guess=guess) | out)

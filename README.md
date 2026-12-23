@@ -3,8 +3,9 @@
 Entry for door 17 of the Advent of TabPFN-4, Give Tabby Limbs. Simulation only.
 
 Pine's loading robots carry a loose parcel on an open tray, around corners, over floors
-nobody has measured. When a motor weakens in one leg, the gait that used to work
-tips the parcel off, and nobody has time to tune a new one.
+nobody has measured. With four sound legs their usual gait delivers 99.6% of parcels in our
+simulator. Weaken one leg and the same gait, on the same trips, delivers 39%. Nobody has time to
+tune a new one for every worn motor.
 
 Here the robot does it itself. Before it takes the parcel it marches on the spot for a
 second and records how far each of its twelve joints sags. That is one row of a table.
@@ -12,9 +13,9 @@ TabPFN-4, with a log of other robots' past trips as its context, scores 128 gait
 that row, and the robot walks with the best one. No training, no tuning, and nobody
 tells the robot which leg is weak.
 
-![The usual gait against TabPFN-4's pick, same robot, same route](results/clips/RR.gif)
+![The usual gait against TabPFN-4's pick, same robot, same route](results/clips/FR.gif)
 
-Test robot 3004, first trip. Its rear right leg, painted red for the viewer only, is at 56%
+Test robot 3012, first trip. Its front right leg, painted red for the viewer only, is at 78%
 strength. Left, the gait tuned on healthy robots. Right, the gait TabPFN-4 picked after the march.
 
 ## Results
@@ -29,7 +30,7 @@ main comparison were fixed in [`TEST_PLAN.md`](TEST_PLAN.md) before the test ran
 | Extra trees, tuned | same 800 | 70.6% | +4.8 [+3.2, +6.5] |
 | LightGBM, tuned | same 800 | 70.4% | +5.1 [+2.7, +7.5] |
 | Neural network, tuned | same 800 | 66.8% | +8.6 [+6.2, +11.1] |
-| Leg lookup | same 800, with leg names | 65.0% | +10.4 [+6.6, +14.9] |
+| Leg lookup | same 800, and 144 marches with leg names | 65.0% | +10.4 [+6.6, +14.9] |
 | Leg lookup | 18,432 planned trips, with leg names | 76.6% | -1.1 [-3.9, +1.7] |
 | Best single gait | 18,432 planned trips | 62.3% | +13.1 [+9.9, +16.3] |
 | Usual gait | tuned on healthy robots | 39.1% | +36.3 [+32.3, +40.3] |
@@ -39,9 +40,12 @@ bootstraps over robots and logs.
 
 1. **From 800 random trips, TabPFN-4 chose better than every tuned rival**, in each of the
    five logs.
-2. **It was level with what an engineer would build by hand.** The leg lookup names the weak leg
-   from the march, then uses the gait that did best for that leg when all 128 gaits were
-   tried on 24 robots. That took 23 times as many trips, and someone to say which leg was weak.
+2. **On average it was level with a lookup an engineer could build by hand, but not leg by leg.**
+   The lookup names the weak leg from the march, then uses the gait that did best for that leg when
+   all 128 gaits were tried on 24 robots: 23 times as many trips, and someone to say which leg was
+   weak. On the three legs that sweep covered with 5 to 11 robots each, the lookup is ahead (82.7%
+   against 77.6%, gap 5.0 [2.4, 8.0]). On the rear left leg, where it had only two robots, TabPFN-4
+   is ahead (69.3% against 59.7%, gap 9.6 [3.1, 15.8]).
 3. **The march is what makes it work.** Without the joint readings TabPFN-4 falls from 74.7% to
    58.0% on the same three logs (gap 16.7 points [3.4, 26.8]). The gap is wide because it depends
    on the log: in one of the three it happened on a good all-round gait and lost only 3 points.
@@ -105,8 +109,12 @@ With a [Prior Labs](https://platform.priorlabs.ai) token in `TABPFN_TOKEN`:
 
 ```
 make demo                    # the robot marches, asks TabPFN-4 and walks
-make test                    # every arm in TEST_PLAN.md
+make test                    # every arm in TEST_PLAN.md; skips the ones already in results/
 ```
+
+To run the test again from nothing, add `--out other-folder` to the `make test` line. On a Linux
+machine without a screen the films need `MUJOCO_GL=egl`. Single trips can end differently on
+another processor; the averages should not move much.
 
 `make sweep` and `make log` simulate the data again (about 20 minutes on 16 cores). The 60 test
 arms used about 6.5 million TabPFN tokens. Everything except TabPFN-4 ran on a MacBook Pro (M5 Pro).
@@ -129,7 +137,9 @@ arms used about 6.5 million TabPFN tokens. Everything except TabPFN-4 ran on a M
 - **It decides once per trip.** The answer comes from the Prior Labs API in about 1.2 s, before the
   robot leaves. A single decision, including sending the 800-trip log, cost 22,000 tokens. It is
   not in the 50 Hz loop.
-- **Every robot here has a weak leg.** Healthy robots, two weak legs or a stuck joint were not tested.
+- **Every robot here has a weak leg.** TabPFN-4 was not tested on healthy robots, two weak legs or a
+  stuck joint. The healthy figure at the top is the usual gait on the 1,600 test trips with no leg
+  weakened; it was added after the test.
 - **Front left and rear left legs are harder.** TabPFN-4 delivers 65% and 69% there, against 83% and
   85% for the right legs. The usual gait shows the same difference (46% and 19% against 61% and 36%).
 - The position on the route comes from an outside tracking system with 1.5 cm of noise.
@@ -146,7 +156,8 @@ arms used about 6.5 million TabPFN tokens. Everything except TabPFN-4 ran on a M
   help on the development robots (76.6% against 77.0%).
 - **A bug worth knowing about.** The first log drew each trip's gait and site from the same random
   seed, so gaits were correlated with floors and parcels (up to 0.60) and the comparison
-  flattered TabPFN-4. Fixed in `cf14b7b`; every number here comes after the fix.
+  flattered TabPFN-4. Fixed in `cf14b7b`; everything under Results comes after the fix. The two
+  dropped experiments above used an older log that drew gaits and sites from separate seeds.
 
 ## Related work
 

@@ -21,7 +21,7 @@ from film import film
 FIRST_SEED = 8_000_000  # as in search.live
 
 
-def ask(robot, seed, part):
+def ask(robot, seed, part, save=None):
     """What TabPFN-4 says after the march. Returns the chosen gait's number."""
     pool, felt = limp.gait_pool(), limp.march(seed, limp.injury(robot))
     print("joint sag felt while marching, rad:")
@@ -33,6 +33,9 @@ def ask(robot, seed, part):
     pick = table.pick_all({robot: []}, {robot: search.route_facts(seed) | felt})[robot]
     print(f"TabPFN-4 scored {len(pool)} gaits from {len(log)} past trips in {time.time() - t:.1f} s")
     print(f"  best: gait {pick}, expected score {table.guess[robot]:.2f}  " + "  ".join(f"{k} {v:.2f}" for k, v in pool.iloc[pick].items()))
+    if save:
+        pool.assign(expected_score=table.scores[robot]).rename_axis("gait").round(4).to_csv(save)
+        pd.Series(felt).rename("rad").rename_axis("joint").round(4).to_csv(save.replace(".csv", "-march.csv"))
     return pick
 
 
@@ -67,6 +70,7 @@ if __name__ == "__main__":
     ap.add_argument("--trip", type=int, default=0)
     ap.add_argument("--part", type=int, default=2, help="which 800-trip log")
     ap.add_argument("--from-results", action="store_true")
+    ap.add_argument("--save", help="write all 128 scores and the march to CSV")
     ap.add_argument("--out", default="demo.mp4")
     a = ap.parse_args()
     seed, weak = FIRST_SEED + 1000 * a.robot + a.trip, limp.injury(a.robot)
@@ -74,7 +78,7 @@ if __name__ == "__main__":
         d = pd.read_parquet(f"results/limp/test/tabpfn_log100_part{a.part}.parquet")
         pick = int(d[(d.robot == a.robot) & (d.trip == a.trip)].gait.iloc[0])
     else:
-        pick = ask(a.robot, seed, a.part)
+        pick = ask(a.robot, seed, a.part, a.save)
     gaits, clips = limp.gait_pool().to_dict("records"), []
     with tempfile.TemporaryDirectory() as tmp:
         for g, title in ((0, "Usual gait"), (pick, f"TabPFN-4's pick: gait {pick}")):

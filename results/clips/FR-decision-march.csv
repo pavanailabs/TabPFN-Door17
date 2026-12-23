@@ -1,0 +1,13 @@
+joint,rad
+sag_FL_hip,0.2343
+sag_FL_thigh,0.1552
+sag_FL_calf,-0.5564
+sag_FR_hip,-0.1942
+sag_FR_thigh,0.0522
+sag_FR_calf,-0.5881
+sag_RL_hip,0.0474
+sag_RL_thigh,-0.0381
+sag_RL_calf,-0.2656
+sag_RR_hip,-0.0999
+sag_RR_thigh,-0.0073
+sag_RR_calf,-0.4262

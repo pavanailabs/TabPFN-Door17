@@ -112,7 +112,7 @@ def methods(name, robots, pool, log_robots=None, part=0):
     out = {}
     for r in robots:  # the sweep's averages, never including the robot itself
         mean = df[df.robot != r].groupby("gait").score.mean().sort_index().to_numpy()
-        out[r] = {"usual": lambda: search.Usual(), "robust": lambda: search.Robust(mean), "random": lambda: search.RandomSearch(len(pool), r),
+        out[r] = {"usual": lambda: search.Usual(), "healthy": lambda: search.Usual(), "robust": lambda: search.Robust(mean), "random": lambda: search.RandomSearch(len(pool), r),
                   "list": lambda: search.FleetOrder(mean), "gp": lambda: search.GaussianProcess(search.unit(pool), mean),
                   "cold": lambda: search.GaussianProcess(search.unit(pool), np.full(len(pool), df.score.mean()))}[base]()
     return out
@@ -125,15 +125,18 @@ if __name__ == "__main__":
     ap.add_argument("--trips", type=int, default=10)
     ap.add_argument("--log-robots", type=int)
     ap.add_argument("--part", type=int, default=0, help="which set of --log-robots robots")
+    ap.add_argument("--out", default="results/limp", help="another folder runs everything again")
     ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
     name = a.method + (f"_log{a.log_robots}" if a.log_robots else "") + (f"_part{a.part}" if a.part else "")
-    out = Path("results/limp") / a.set / f"{name}.parquet"
+    out = Path(a.out) / a.set / f"{name}.parquet"
     if out.exists():
-        raise SystemExit(f"{name}: already done")
+        print(f"{name}: already done, see {out}")
+        raise SystemExit(0)
     robots, pool, t = list(SETS[a.set]), limp.gait_pool(), time.time()
     with ProcessPoolExecutor(a.workers) as ex:
-        df = search.live(robots, methods(a.method, robots, pool, a.log_robots, a.part), pool, a.trips, ex)
+        weak = (lambda r: ()) if a.method == "healthy" else limp.injury  # healthy: the usual gait on the same trips with no weak leg
+        df = search.live(robots, methods(a.method, robots, pool, a.log_robots, a.part), pool, a.trips, ex, weak=weak)
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out)
     by = df.groupby("trip").arrived.mean()
