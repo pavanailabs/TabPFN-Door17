@@ -93,13 +93,16 @@ def curve(trips, path):
         g = trips.grid(m)
         if g is not None:
             ax.axhline(100 * g.mean(), color=MUTED, lw=1.5, dashes=(6, 4), zorder=1)
-            ax.text(2750, 100 * g.mean() + dy, f"{NAME[m]} {100 * g.mean():.0f}%", fontsize=8.5, color=MUTED, ha="center", va=va)
-    for n, y in ends[-1][1]:
-        ax.text(n, y + 1.6, f"{y:.0f}%", ha="center", fontsize=9.5, color=INK, fontweight="bold", zorder=5, bbox=dict(fc="white", ec="none", pad=1))
+            ax.text(178 if m == "leg-sweep" else 2750, 100 * g.mean() + dy, f"{'Leg lookup (sweep)*' if m == 'leg-sweep' else 'Best single gait (sweep)'} {100 * g.mean():.0f}%", fontsize=8.5, color=MUTED, ha="left" if m == "leg-sweep" else "center", va=va)
+    for n, y in ends[-1][1][:-1]:
+        ax.text(n, y + 1.6, f"{y:.0f}%", ha="center", fontsize=9.5, color=INK, fontweight="bold", zorder=5)
+    last = sorted([(pts[-1][1], m) for m, pts in ends if m in ("tabpfn", "lgb")])
+    for (y, m), dy in zip(last, (-0.7, 0.7)):  # both ends are labelled: they are about level here
+        ax.text(10700, y + dy, f"{y:.0f}%", va="center", fontsize=9.5, color=INK, fontweight="bold" if m == "tabpfn" else "normal")
     ax.set_xscale("log")
     ax.set_xticks([200, 800, 9600], ["200", "800", "9,600"])
     ax.minorticks_off()
-    ax.set_xlim(170, 12000)
+    ax.set_xlim(170, 13500)
     ax.set_ylim(40, 90)
     ax.yaxis.grid(True, color=GRID, lw=0.8)
     style(ax)
