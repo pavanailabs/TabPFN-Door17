@@ -102,12 +102,14 @@ def build(world, visual=False):
 
     w = spec.worldbody
     if visual:
+        spec.visual.global_.offwidth, spec.visual.global_.offheight = 1920, 1080
+        spec.visual.headlight.ambient = [0.35, 0.35, 0.35]
         w.add_light(pos=[0, 0, 6], dir=[0, 0, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL, castshadow=True)
     x = -2.0
     for i, (length, mu, look) in enumerate(world.floor):
         first, last = i == 0, i == len(world.floor) - 1
         size = length + (2.0 if first else 0) + (20.0 if last else 0)
-        w.add_geom(name=f"floor{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=[size / 2, 8.0, 0.1],
+        w.add_geom(name=f"floor{i}", type=mujoco.mjtGeom.mjGEOM_BOX, size=[size / 2, 15.0, 0.1],
                    pos=[x + size / 2, 0, -0.1], friction=[mu, 0.005, 0.0001], priority=2, condim=3,
                    rgba=LOOK[look])
         x += size

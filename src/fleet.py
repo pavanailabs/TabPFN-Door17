@@ -12,32 +12,39 @@ from sensors import Sensors
 DECIDE = 0.5  # s between decisions
 
 
-def _worker(pipe, seeds):
+def _worker(pipe, seeds, budgets, change):
     trips = {}
+
+    def look(trip, sensors, plans):
+        x, floor = trip.robot.data.qpos[0], trip.robot.world.floor
+        under = [f[1] for f, start in zip(floor, np.cumsum([-99] + [f[0] for f in floor[:-1]]) + np.r_[0, [99] * (len(floor) - 1)]) if x >= start][-1]
+        return sensors.row() | {"gain": planned_gain(trip, plans), "_true_grip": under}  # the last is for the reference arm only
+
     for seed in seeds:
-        trip = course.Delivery(course.sample_world(np.random.default_rng(seed), seed), course.s_route())
+        world, route = course.sample_site(seed, **change)
+        trip = course.Delivery(world, route)
         sensors = Sensors(trip)
         for _ in range(25):
             trip.step(0.0)
             sensors.tick()
-        trips[seed] = trip, sensors
-    pipe.send({s: t[1].row() for s, t in trips.items()})
+        trips[seed] = trip, sensors, np.array([course.speed_plan(route, VMAX, b) for b in budgets])
+    pipe.send({s: look(*t) for s, t in trips.items()})
     while (actions := pipe.recv()) is not None:
         out = {}
         for seed, action in actions.items():
-            trip, sensors = trips[seed]
+            trip, sensors, plans = trips[seed]
             end, _, _ = roll(trip, sensors, action, DECIDE)
-            out[seed] = (end, trip.robot.t, sensors.row())
+            out[seed] = (end, trip.robot.t, look(trip, sensors, plans))
         pipe.send(out)
 
 
-def run_fleet(seeds, decide, workers=None):
+def run_fleet(seeds, decide, budgets, workers=None, **change):
     """decide(list of sensor rows) -> list of actions. Returns one result per site."""
     workers = min(workers or max(1, (os.cpu_count() or 4) - 4), len(seeds))
     ctx, links = mp.get_context("spawn"), []
     for i in range(workers):
         here, there = ctx.Pipe()
-        p = ctx.Process(target=_worker, args=(there, seeds[i::workers]), daemon=True)
+        p = ctx.Process(target=_worker, args=(there, seeds[i::workers], budgets, change), daemon=True)
         p.start()
         links.append((here, p))
     live = {}
@@ -57,7 +64,7 @@ def run_fleet(seeds, decide, workers=None):
             for s, (end, t, row) in here.recv().items():
                 log.append(dict(site=s, t=t, **actions[s], v=row["v_now"], slip=row["slip"]))
                 if end:
-                    done[s] = dict(site=s, end=end, time=t)
+                    done[s] = dict(site=s, end=end, time=t, left=row["to_dock"])
                     del live[s]
                 else:
                     live[s] = row
@@ -67,10 +74,12 @@ def run_fleet(seeds, decide, workers=None):
     return pd.DataFrame(done.values()).sort_values("site"), pd.DataFrame(log)
 
 
-def planned_progress(route, s, v, budget, seconds=2.0):
-    """Metres a robot would cover in the next few seconds if it follows its plan."""
-    plan, s0 = course.speed_plan(route, VMAX, budget), s
-    for _ in range(int(seconds / 0.02)):
-        v += np.clip(plan[route.at(s + 0.1)] - v, -0.08, 0.06)
-        s += v * 0.02
-    return min(s, route.length) - s0
+def planned_gain(trip, plans, seconds=2.0):
+    """Metres the robot would cover in the next two seconds under each speed plan."""
+    rt, n = trip.route, len(plans)
+    s, v = np.full(n, trip.seen_s), np.full(n, trip.v)
+    for _ in range(int(seconds / 0.04)):
+        i = np.clip(((s + 0.1) / rt.ds).astype(int), 0, len(rt.k) - 1)
+        v += np.clip(plans[np.arange(n), i] - v, -0.16, 0.12)
+        s += v * 0.04
+    return np.minimum(s, rt.length) - trip.seen_s

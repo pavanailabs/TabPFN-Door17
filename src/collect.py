@@ -35,15 +35,19 @@ def roll(trip, sensors, action, seconds=HOLD):
 
 
 def random_trip(seed):
-    rng = np.random.default_rng(seed)
-    world = course.sample_world(rng, seed)
-    trip = course.Delivery(world, course.s_route())
+    rng = np.random.default_rng(seed + 10_000_000)
+    world, route = course.sample_site(seed)
+    trip = course.Delivery(world, route)
     sensors = Sensors(trip)
     for _ in range(25):  # half a second of standing still, so the first window is not empty
         trip.step(0.0)
         sensors.tick()
     rows, end = [], None
     while end is None:
+        if rng.random() < 0.5:  # so the sensor window sometimes spans a change of command, as it does live
+            end, _, _ = roll(trip, sensors, sample_action(rng), 0.5)
+            if end:
+                break
         sensed, action = sensors.row(), sample_action(rng)
         x = trip.robot.data.qpos[0]
         mu = [m for start, m in zip(np.cumsum([0] + [f[0] for f in world.floor[:-1]]), [f[1] for f in world.floor]) if x >= start or start == 0][-1]

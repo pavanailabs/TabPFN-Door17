@@ -1,4 +1,4 @@
-"""The delivery route: leave the loading bay, take two corners between the shelves, stop at the dock."""
+"""Delivery sites: leave the loading bay, take the corners between the shelves, stop at the dock."""
 import numpy as np
 
 from sim import TRAY_Z, Robot, World, command
@@ -6,7 +6,7 @@ from sim import TRAY_Z, Robot, World, command
 BAY = 1.0  # m of concrete before the unknown floor starts
 AISLE = 0.45  # m either side of the centre line before the robot hits a shelf
 DOCK = 0.45  # m either side of the dock mark that counts as arrived
-TIME_LIMIT = 25.0  # s after loading
+TIME_LIMIT = 45.0  # s after loading
 
 # gait knobs the controller may turn, inside the ranges the policy was trained on
 KNOBS = {"freq": (2.0, 4.0), "height": (-0.12, 0.08), "swing": (0.03, 0.12), "width": (0.18, 0.40)}
@@ -40,8 +40,16 @@ def corner(radius, degrees):
     return (abs(a) * radius, np.sign(a) / radius)
 
 
-def s_route(radius=0.7):
-    return Route([(3.5, 0), corner(radius, 90), (2.0, 0), corner(radius, -90), (3.0, 0)])
+def sample_route(rng):
+    """One to three corners of random radius, angle and direction."""
+    parts, heading = [(float(rng.uniform(2.0, 4.5)), 0)], 0.0
+    for _ in range(rng.integers(1, 4)):
+        turn = float(rng.uniform(45, 100)) * rng.choice([-1, 1])
+        if abs(heading + turn) > 100:
+            turn = -turn
+        heading += turn
+        parts += [corner(float(rng.uniform(0.5, 1.1)), turn), (float(rng.uniform(1.0, 3.5)), 0)]
+    return Route(parts)
 
 
 def wrap(a):
@@ -51,27 +59,37 @@ def wrap(a):
 class Delivery:
     """One trip. The caller sets speed and gait; steering is the same for everyone."""
 
-    def __init__(self, world, route, noise=True):
-        self.robot, self.route = Robot(world, noise), route
+    def __init__(self, world, route, noise=True, visual=False):
+        self.robot, self.route = Robot(world, noise, visual), route
         self.s, self.cross, self.v = 0.0, 0.0, 0.0
+        self.rng = np.random.default_rng(world.seed + 31)
+        self.localise()
         for _ in range(50):
             self.robot.step(command(0.0))
         place(self.robot)
 
+    def localise(self):
+        """What the robot's external localisation reports: 1.5 cm and 1 degree of noise."""
+        n, rt = self.rng.normal(0, 1, 3), self.route
+        self.seen_s = self.s + 0.015 * n[0]
+        self.seen_cross = self.cross + 0.015 * n[1]
+        self.seen_heading = self.robot.heading() + 0.017 * n[2]
+
     def step(self, speed, **gait):
         r, rt = self.robot, self.route
         self.v += np.clip(speed - self.v, -0.08, 0.06)  # no jumps in the speed command
-        i = rt.at(self.s + 0.12 + 0.10 * self.v)
-        head = wrap(rt.th[i] - r.heading())
+        i = rt.at(self.seen_s + 0.12 + 0.10 * self.v)
+        head = wrap(rt.th[i] - self.seen_heading)
         cmd = command(self.v, **gait)
-        cmd[1] = np.clip(-1.5 * self.cross, -0.4, 0.4)
-        cmd[2] = np.clip(self.v * rt.k[i] + 3.0 * head - 2.0 * self.cross, -4, 4)
+        cmd[1] = np.clip(-1.5 * self.seen_cross, -0.4, 0.4)
+        cmd[2] = np.clip(self.v * rt.k[i] + 3.0 * head - 2.0 * self.seen_cross, -4, 4)
         r.step(cmd)
         self.s, self.cross = rt.locate(r.data.qpos[:2], self.s)
+        self.localise()
 
     def follow(self, plan, **gait):
-        left = self.route.length - self.s
-        self.step(plan[self.route.at(self.s + 0.1)] if left > 0.05 else 0.0, **gait)
+        left = self.route.length - self.seen_s
+        self.step(plan[self.route.at(self.seen_s + 0.1)] if left > 0.05 else 0.0, **gait)
 
     def status(self):
         r = self.robot
@@ -107,13 +125,6 @@ def speed_plan(route, vmax, grip):
     return v
 
 
-def planned_trip(world, route, vmax, grip, **gait):
-    trip = Delivery(world, route)
-    while (end := trip.status()) is None:
-        trip.follow(speed_plan(route, vmax, grip), **gait)
-    return end, trip.robot.t, trip.s
-
-
 ICE, WET, DRY = (0.10, 0.20), (0.20, 0.45), (0.45, 1.0)
 
 
@@ -121,10 +132,14 @@ def look(mu):
     return "ice" if mu < ICE[1] else "wet" if mu < WET[1] else "concrete"
 
 
-def sample_world(rng, seed=0, grip=(0.10, 1.0)):
-    """A random site: one or two floors, a slight slope, and a parcel."""
+def sample_site(seed, grip=(0.10, 1.0), **change):
+    """A random site: one or two floors, a slight slope, a parcel and a route."""
+    rng = np.random.default_rng(seed)
     mus = [float(m) for m in np.exp(rng.uniform(*np.log(grip), 2 if rng.random() < 0.4 else 1))]
     floor = [(BAY, 0.8, "concrete"), (float(rng.uniform(1.0, 3.0)), mus[0], look(mus[0])), (12.0, mus[-1], look(mus[-1]))]
-    return World(floor=floor, slope=float(rng.uniform(-2, 2)), parcel_mass=float(rng.uniform(0.5, 4.0)),
+    world = World(floor=floor, slope=float(rng.uniform(-2, 2)), parcel_mass=float(rng.uniform(0.5, 4.0)),
                  parcel_size=(0.09, 0.07, float(rng.uniform(0.05, 0.12))), tray_friction=float(rng.uniform(0.2, 0.6)),
                  lip=0.01, motor=float(rng.uniform(0.85, 1.0)), seed=seed)
+    for key, value in change.items():
+        setattr(world, key, value)
+    return world, sample_route(rng)

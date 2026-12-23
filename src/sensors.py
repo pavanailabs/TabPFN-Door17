@@ -1,13 +1,13 @@
-"""What the robot can feel: joint encoders, IMU, foot contacts, localisation and four load cells under the tray.
+"""What the robot can feel: joint encoders, IMU, foot contacts, external localisation and load cells under the tray.
 
-No simulator state that a real Go1 would lack (grip, slope, parcel mass, true velocity) goes into the table.
+Every reading carries noise. Grip, slope, tray friction, motor strength and true velocity stay in the simulator.
+Left and right are measured relative to the next corner, so a left turn and a right turn look the same.
 """
 import collections
 
 import numpy as np
 
 WINDOW = 50  # policy steps, 1 s
-AHEAD = (0.3, 0.8, 1.4, 2.2)  # m
 
 
 class Sensors:
@@ -20,7 +20,7 @@ class Sensors:
     def tick(self):
         r = self.trip.robot
         d, R = r.data, r.rot()
-        feet = (d.geom_xpos[r.feet] - d.xpos[r.trunk]) @ R  # forward kinematics from the joint angles
+        feet = (d.geom_xpos[r.feet] - d.xpos[r.trunk]) @ R + self.rng.normal(0, 0.0005, (4, 3))  # joint angles only
         gyro = d.qvel[3:6] + self.rng.normal(0, 0.02, 3)
         contact = np.zeros(4, bool)
         for c in d.contact[: d.ncon]:
@@ -35,8 +35,11 @@ class Sensors:
         parcel = r.parcel_offset()[:2] + self.rng.normal(0, 0.003, 2)
         up = r.sensed[0]
         self.rows.append(np.concatenate([
-            [slip, odo, contact.mean()], gyro, up[:2], d.qpos[:2] + self.rng.normal(0, 0.01, 2),
+            [slip, odo, contact.mean()], gyro, up[:2], d.qpos[:2] + self.rng.normal(0, 0.015, 2),
             np.abs(r.err[0]).reshape(4, 3).mean(0), np.abs(r.torque).reshape(4, 3).mean(0), parcel, r.latent]))
+        recent = np.array([x[0] for x in list(self.rows)[-25:]])
+        if np.isfinite(recent).sum() > 10:
+            self.worst_slip = max(self.worst_slip, float(np.nanmean(recent)))
 
     def row(self):
         a = np.array(self.rows)
@@ -44,7 +47,6 @@ class Sensors:
         half = a[-25:]
         speed = np.linalg.norm(a[-5:, 8:10].mean(0) - a[:5, 8:10].mean(0)) / max((len(a) - 5) * 0.02, 0.02)
         slip = float(np.nan_to_num(np.nanmean(half[:, 0]) if np.isfinite(half[:, 0]).any() else 0))
-        self.worst_slip = max(self.worst_slip, slip)
         out = dict(slip=slip, slip_max=float(np.nanmax(np.r_[a[:, 0], 0])), worst_slip=self.worst_slip,
                    odo=float(np.nan_to_num(np.nanmean(a[:, 1]))), speed=speed, contact=half[:, 2].mean(),
                    yaw_rate=half[:, 5].mean(), roll_rms=half[:, 3].std(), pitch_rms=half[:, 4].std(),
@@ -54,7 +56,18 @@ class Sensors:
         out |= dict(parcel_x=half[-5:, 16].mean(), parcel_y=half[-5:, 17].mean(),
                     parcel_move=np.linalg.norm(half[-5:, 16:18].mean(0) - a[:5, 16:18].mean(0)),
                     parcel_kg=r.world.parcel_mass + self.rng.normal(0, 0.1), latent0=half[:, 18].mean(), latent1=half[:, 19].mean())
-        i = rt.at(t.s)
-        out |= dict(cross=t.cross, heading=float((rt.th[i] - r.heading() + np.pi) % (2 * np.pi) - np.pi), v_now=t.v, to_dock=rt.length - t.s)
-        out |= {f"bend_{int(m * 100)}": abs(rt.k[rt.at(t.s + m)]) for m in AHEAD}
+        i = rt.at(t.seen_s)
+        bend = np.flatnonzero(rt.k[i:])
+        if len(bend):  # the next corner: how far, how tight, how much of it is left
+            a0 = i + bend[0]
+            stop = np.flatnonzero(rt.k[a0:] != rt.k[a0])
+            left = (stop[0] if len(stop) else len(rt.k) - a0) * rt.ds
+            side, corner = np.sign(rt.k[a0]), (bend[0] * rt.ds, abs(rt.k[a0]), left * abs(rt.k[a0]))
+        else:
+            side, corner = 1.0, (np.nan, 0.0, 0.0)
+        for name in ("yaw_rate", "lean_y", "parcel_y"):
+            out[name] *= side
+        head = float((rt.th[i] - t.seen_heading + np.pi) % (2 * np.pi) - np.pi)
+        out |= dict(cross=side * t.seen_cross, heading=side * head, v_now=t.v, to_dock=rt.length - t.seen_s,
+                    to_corner=corner[0], corner_curve=corner[1], corner_left=corner[2])
         return out
