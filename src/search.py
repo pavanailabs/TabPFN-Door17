@@ -3,7 +3,10 @@
 Every method sees only what a robot could write down: the gait it used, how far it got, whether the
 parcel arrived. `fleet` is the same kind of log from other robots with other injuries.
 """
+import json
+import sqlite3
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -163,17 +166,36 @@ def _march(job):
     return march(*job)
 
 
+class Remembered:
+    """Outcomes already simulated. A trip is fixed by its seed, gait and injury, so no method needs it run twice."""
+
+    def __init__(self, path="cache/trips.sqlite"):
+        Path(path).parent.mkdir(exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=60)
+        self.db.execute("create table if not exists seen (key text primary key, value text)")
+
+    def map(self, work, jobs, executor):
+        keys = [json.dumps([work.__name__, job]) for job in jobs]
+        have = {k: v for k in keys for v in self.db.execute("select value from seen where key = ?", (k,)).fetchone() or ()}
+        new = [(k, j) for k, j in zip(keys, jobs) if k not in have]
+        for (k, _), out in zip(new, executor.map(work, [j for _, j in new], chunksize=2)):
+            have[k] = json.dumps(out)
+        self.db.executemany("insert or ignore into seen values (?, ?)", [(k, have[k]) for k, _ in new])
+        self.db.commit()
+        return [json.loads(have[k]) for k in keys]
+
+
 def live(robots, method, pool, trips, executor, first_seed=8_000_000):
     """Every robot makes `trips` real deliveries, choosing a gait before each."""
-    gaits, past, rows = pool.to_dict("records"), {r: [] for r in robots}, []
+    gaits, past, rows, seen = pool.to_dict("records"), {r: [] for r in robots}, [], Remembered()
     for k in range(trips):
         seeds = {r: first_seed + 1000 * r + k for r in robots}
         if hasattr(method, "pick_all"):
-            felt = executor.map(_march, [(seeds[r], injury(r)) for r in robots], chunksize=4)
+            felt = seen.map(_march, [(seeds[r], injury(r)) for r in robots], executor)
             picks = method.pick_all(past, {r: route_facts(seeds[r]) | f for r, f in zip(robots, felt)})
         else:
             picks = {r: method[r].pick([(p["gait"], p["arrived"], p["done"]) for p in past[r]]) for r in robots}
-        for r, out in zip(robots, executor.map(_trial, [(gaits[picks[r]], seeds[r], injury(r)) for r in robots])):
+        for r, out in zip(robots, seen.map(_trial, [(gaits[picks[r]], seeds[r], injury(r)) for r in robots], executor)):
             guess = method.guess[r] if hasattr(method, "pick_all") else np.nan
             past[r].append(out | gaits[picks[r]] | {"gait": picks[r], "guess": guess})
             rows.append(dict(robot=r, trip=k, gait=picks[r], guess=guess) | out)
@@ -186,7 +208,6 @@ def route_facts(seed):
 
 
 def load(folder="data/sweep"):
-    from pathlib import Path
     df = pd.concat([pd.read_parquet(p) for p in sorted(Path(folder).glob("robot*.parquet"))], ignore_index=True)
     table = {}
     for r, d in df.groupby("robot"):

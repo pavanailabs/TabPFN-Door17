@@ -104,7 +104,7 @@ def methods(name, robots, pool, log_robots=None, part=0):
     df, _ = search.load()
     df["score"] = search.score(df.arrived, df.done)
     if base == "leg":
-        marches = pd.read_parquet("data/sweep_march.parquet")
+        marches = df[df.gait == 0].reset_index(drop=True)  # one march per robot and trip
         if "sweep" in options:
             best = df.assign(leg=df.robot.map(lambda r: limp.injury(r)[0])).groupby(["leg", "gait"]).score.mean().unstack()
             return search.LegLookup(marches, {leg: int(best.loc[leg].idxmax()) for leg in best.index})
