@@ -64,8 +64,12 @@ class Delivery:
         self.s, self.cross, self.v = 0.0, 0.0, 0.0
         self.rng = np.random.default_rng(world.seed + 31)
         self.localise()
-        for _ in range(50):
+        march = []
+        for k in range(50):  # march on the spot for a second, then take the parcel
             self.robot.step(command(0.0))
+            if k >= 20:
+                march.append(self.robot.err[0] + self.robot.rng.normal(0, 0.01, 12))
+        self.march = np.mean(march, 0)  # how far each joint sags below where it was told to be
         place(self.robot)
 
     def localise(self):
