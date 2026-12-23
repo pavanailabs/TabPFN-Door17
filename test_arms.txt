@@ -1,0 +1,60 @@
+tabpfn --log-robots 100 --part 2
+kriging --log-robots 100 --part 2
+lgb --log-robots 100 --part 2
+mlp --log-robots 100 --part 2
+forest --log-robots 100 --part 2
+leg-log --log-robots 100 --part 2
+tabpfn --log-robots 100 --part 3
+kriging --log-robots 100 --part 3
+lgb --log-robots 100 --part 3
+mlp --log-robots 100 --part 3
+forest --log-robots 100 --part 3
+leg-log --log-robots 100 --part 3
+tabpfn --log-robots 100 --part 4
+kriging --log-robots 100 --part 4
+lgb --log-robots 100 --part 4
+mlp --log-robots 100 --part 4
+forest --log-robots 100 --part 4
+leg-log --log-robots 100 --part 4
+tabpfn --log-robots 100 --part 5
+kriging --log-robots 100 --part 5
+lgb --log-robots 100 --part 5
+mlp --log-robots 100 --part 5
+forest --log-robots 100 --part 5
+leg-log --log-robots 100 --part 5
+tabpfn --log-robots 100 --part 6
+kriging --log-robots 100 --part 6
+lgb --log-robots 100 --part 6
+mlp --log-robots 100 --part 6
+forest --log-robots 100 --part 6
+leg-log --log-robots 100 --part 6
+usual
+robust
+list
+gp
+leg-sweep
+tabpfn --log-robots 25 --part 8
+kriging --log-robots 25 --part 8
+lgb --log-robots 25 --part 8
+mlp --log-robots 25 --part 8
+tabpfn --log-robots 25 --part 9
+kriging --log-robots 25 --part 9
+lgb --log-robots 25 --part 9
+mlp --log-robots 25 --part 9
+tabpfn --log-robots 25 --part 10
+kriging --log-robots 25 --part 10
+lgb --log-robots 25 --part 10
+mlp --log-robots 25 --part 10
+tabpfn
+kriging
+lgb
+mlp
+tabpfn-numb --log-robots 100 --part 2
+tabpfn-rows --log-robots 100 --part 2
+kriging-rows --log-robots 100 --part 2
+tabpfn-numb --log-robots 100 --part 3
+tabpfn-rows --log-robots 100 --part 3
+kriging-rows --log-robots 100 --part 3
+tabpfn-numb --log-robots 100 --part 4
+tabpfn-rows --log-robots 100 --part 4
+kriging-rows --log-robots 100 --part 4
