@@ -1,8 +1,9 @@
 """Log trips with randomly chosen commands: the workshop's laptop full of sensor logs.
 
-Every row is one command held for up to HOLD seconds: what the robot felt just before,
-what it was told to do, and what happened next. Commands are drawn without looking at the
-sensors, so the table shows what each command does on each floor and not what a driver preferred.
+Each trip wanders for a moment under random commands, then holds one random command all the way to
+the dock. A row is what the robot felt, the command it was holding, and whether the parcel arrived.
+Commands are drawn without looking at the sensors, so the table shows what each command does on each
+floor and not what a driver preferred.
 """
 import argparse
 import functools
@@ -16,16 +17,16 @@ import pandas as pd
 import course
 from sensors import Sensors
 
-HOLD = 2.0  # s
+EVERY = 1.5  # s between rows while a command is held
 VMAX = 2.2
 ACTIONS = ["budget", *course.KNOBS]
 
 
 def sample_action(rng):
-    return dict(budget=float(np.exp(rng.uniform(np.log(0.2), np.log(4.0)))), **{k: float(rng.uniform(*r)) for k, r in course.KNOBS.items()})
+    return dict(budget=float(np.exp(rng.uniform(np.log(0.15), np.log(3.0)))), **{k: float(rng.uniform(*r)) for k, r in course.KNOBS.items()})
 
 
-def roll(trip, sensors, action, seconds=HOLD):
+def roll(trip, sensors, action, seconds):
     """Hold one command. Returns how it ended (None if still going) and the progress in metres."""
     gait = {k: action[k] for k in course.KNOBS}
     plan = course.speed_plan(trip.route, VMAX, action["budget"])
@@ -45,17 +46,15 @@ def random_trip(seed, change=None):
         trip.step(0.0)
         sensors.tick()
     rows, end = [], None
+    for _ in range(rng.integers(0, 4)):
+        if end is None:
+            end, _, _ = roll(trip, sensors, sample_action(rng), float(rng.uniform(0.5, 2.0)))
+    action = sample_action(rng)
     while end is None:
-        if rng.random() < 0.5:  # so the sensor window sometimes spans a change of command, as it does live
-            end, _, _ = roll(trip, sensors, sample_action(rng), 0.5)
-            if end:
-                break
-        sensed, action = sensors.row(), sample_action(rng)
         x = trip.robot.data.qpos[0]
-        mu = [m for start, m in zip(np.cumsum([0] + [f[0] for f in world.floor[:-1]]), [f[1] for f in world.floor]) if x >= start or start == 0][-1]
-        end, gain, took = roll(trip, sensors, action)
-        rows.append(dict(trip=seed, **sensed, **action, progress=gain, took=took, end=end or "going", true_grip=mu))
-    return rows
+        rows.append(dict(trip=seed, **sensors.row(), **action, t=trip.robot.t, true_grip=course.grip_under(world, x)))
+        end, _, _ = roll(trip, sensors, action, EVERY)
+    return [r | dict(end=end, seconds_left=trip.robot.t - r["t"]) for r in rows]
 
 
 if __name__ == "__main__":
@@ -68,7 +67,7 @@ if __name__ == "__main__":
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 4) - 4)) as pool:
         rows = [r for t in pool.map(functools.partial(random_trip, change=a.change), range(a.first_seed, a.first_seed + a.trips), chunksize=8) for r in t]
     df = pd.DataFrame(rows)
-    df["lost"] = df.end.isin(["fell", "dropped", "hit shelf", "overran dock"]).astype(int)
+    df["lost"] = (df.end != "delivered").astype(int)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     df.to_parquet(a.out)
     print(f"{len(df)} rows from {a.trips} trips; lost in {df.lost.mean():.1%} of rows;", df.end.value_counts().to_dict())

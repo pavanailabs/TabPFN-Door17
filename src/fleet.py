@@ -15,10 +15,9 @@ DECIDE = 0.5  # s between decisions
 def _worker(pipe, seeds, budgets, change):
     trips = {}
 
-    def look(trip, sensors, plans):
-        x, floor = trip.robot.data.qpos[0], trip.robot.world.floor
-        under = [f[1] for f, start in zip(floor, np.cumsum([-99] + [f[0] for f in floor[:-1]]) + np.r_[0, [99] * (len(floor) - 1)]) if x >= start][-1]
-        return sensors.row() | {"gain": planned_gain(trip, plans), "_true_grip": under}  # the last is for the reference arm only
+    def look(trip, sensors, tables):
+        here = trip.route.at(trip.seen_s)
+        return sensors.row() | {"eta": tables[:, here], "_true_grip": course.grip_under(trip.robot.world, trip.robot.data.qpos[0])}
 
     for seed in seeds:
         world, route = course.sample_site(seed, **change)
@@ -27,14 +26,14 @@ def _worker(pipe, seeds, budgets, change):
         for _ in range(25):
             trip.step(0.0)
             sensors.tick()
-        trips[seed] = trip, sensors, np.array([course.speed_plan(route, VMAX, b) for b in budgets])
+        trips[seed] = trip, sensors, np.array([course.time_table(course.speed_plan(route, VMAX, b)) for b in budgets])
     pipe.send({s: look(*t) for s, t in trips.items()})
     while (actions := pipe.recv()) is not None:
         out = {}
         for seed, action in actions.items():
-            trip, sensors, plans = trips[seed]
+            trip, sensors, tables = trips[seed]
             end, _, _ = roll(trip, sensors, action, DECIDE)
-            out[seed] = (end, trip.robot.t, look(trip, sensors, plans))
+            out[seed] = (end, trip.robot.t, look(trip, sensors, tables))
         pipe.send(out)
 
 
@@ -72,14 +71,3 @@ def run_fleet(seeds, decide, budgets, workers=None, **change):
         here.send(None)
         p.join()
     return pd.DataFrame(done.values()).sort_values("site"), pd.DataFrame(log)
-
-
-def planned_gain(trip, plans, seconds=2.0):
-    """Metres the robot would cover in the next two seconds under each speed plan."""
-    rt, n = trip.route, len(plans)
-    s, v = np.full(n, trip.seen_s), np.full(n, trip.v)
-    for _ in range(int(seconds / 0.04)):
-        i = np.clip(((s + 0.1) / rt.ds).astype(int), 0, len(rt.k) - 1)
-        v += np.clip(plans[np.arange(n), i] - v, -0.16, 0.12)
-        s += v * 0.04
-    return np.minimum(s, rt.length) - trip.seen_s

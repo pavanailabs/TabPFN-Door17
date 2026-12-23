@@ -116,6 +116,12 @@ def place(robot):
     robot.t = 0.0
 
 
+def grip_under(world, x):
+    """True grip of the floor strip at x. For labels and the reference arm, never for the controller."""
+    starts = np.cumsum([0.0] + [length for length, _, _ in world.floor[:-1]])
+    return world.floor[max(int(np.searchsorted(starts, x, side="right")) - 1, 0)][1]
+
+
 def speed_plan(route, vmax, grip):
     """Textbook speed profile: corner at sqrt(grip / curvature), brake in time at grip / 2."""
     v = np.minimum(vmax, np.sqrt(grip / np.maximum(np.abs(route.k), 1e-6)))
@@ -143,3 +149,8 @@ def sample_site(seed, grip=(0.10, 1.0), **change):
     for key, value in change.items():
         setattr(world, key, value)
     return world, sample_route(rng)
+
+
+def time_table(plan, ds=0.01):
+    """Seconds from every point of the route to the dock if the plan is followed."""
+    return np.cumsum((ds / np.maximum(plan, 0.08))[::-1])[::-1]

@@ -11,8 +11,7 @@ import course
 from collect import ACTIONS
 
 PENALTY = 60.0  # s of someone's time to pick up a lost parcel
-PACE = 0.8  # s per metre still to walk
-NOT_FEATURES = ["trip", "progress", "took", "end", "true_grip", "lost"]
+NOT_FEATURES = ["trip", "t", "seconds_left", "end", "true_grip", "lost"]
 
 SHUFFLE = dict(freq=3.9, height=-0.01, swing=0.03, width=0.19)  # quick, low, narrow steps
 STRIDE = dict(freq=2.7, height=-0.07, swing=0.08, width=0.39)
@@ -21,8 +20,8 @@ DEFAULT = dict(freq=3.0, height=0.0, swing=0.08, width=0.25)
 
 def candidates(n=60):
     u = qmc.Sobol(len(ACTIONS), seed=0).random(64)[:n]
-    out = [dict(budget=float(0.2 * 20 ** a[0]), **{k: float(lo + x * (hi - lo)) for (k, (lo, hi)), x in zip(course.KNOBS.items(), a[1:])}) for a in u]
-    return out + [dict(budget=b, **g) for b in (0.35, 0.6, 1.0, 1.6, 2.5) for g in (SHUFFLE, STRIDE)]
+    out = [dict(budget=float(0.15 * 20 ** a[0]), **{k: float(lo + x * (hi - lo)) for (k, (lo, hi)), x in zip(course.KNOBS.items(), a[1:])}) for a in u]
+    return out + [dict(budget=b, **g) for b in (0.25, 0.35, 0.5, 0.8, 1.6) for g in (SHUFFLE, STRIDE)]
 
 
 CANDIDATES = candidates()
@@ -62,7 +61,10 @@ class Rule:
 
 
 class Risk:
-    """Score every candidate command: seconds gained by going faster against the risk of losing the parcel."""
+    """For every candidate: if I hold this command to the dock, how long does it take and does the parcel arrive?
+
+    Picks the lowest expected cost in seconds, then asks again half a second later.
+    """
 
     def __init__(self, model, caution=1.0, trips=None, drop=(), new_logs=None, new_trips=0, keep_old=True, draw=0):
         X, df = load_logs(trips=trips)
@@ -85,8 +87,8 @@ class Risk:
         X["changed"] = 1  # only read by a model that was given new logs
         X[ACTIONS] = np.tile(self.commands[ACTIONS].to_numpy(), (len(rows), 1))
         p = self.model.predict_proba(X[self.cols])[:, 1].reshape(-1, n)
-        gain = np.array([r["gain"] for r in rows])
-        best = (PACE * gain - self.caution * PENALTY * p).argmax(1)
+        eta = np.array([r["eta"] for r in rows])
+        best = (eta + self.caution * PENALTY * p).argmin(1)
         return [CANDIDATES[j] | {"risk": float(p[i, j])} for i, j in enumerate(best)]
 
 
