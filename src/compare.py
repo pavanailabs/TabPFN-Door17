@@ -46,11 +46,26 @@ class Hosted:
                 time.sleep(wait)
 
 
-def lightgbm():
-    """Settings picked by cross-validation over the fleet's robots."""
+def tuned_lightgbm(log):
+    """The settings that rank gaits best for robots left out of the log."""
     import lightgbm as lgb
-    return lgb.LGBMRegressor(n_estimators=1500, learning_rate=0.02, num_leaves=31, min_child_samples=60, subsample=0.8,
-                             subsample_freq=1, colsample_bytree=0.6, verbose=-1, n_jobs=4)
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import GroupKFold
+    X, y = log[limp.GAIT + search.SAG + ["route_m", "bends"]], search.score(log.arrived, log.done)
+
+    def make(leaves, trees, least):
+        return lgb.LGBMRegressor(n_estimators=trees, learning_rate=0.02, num_leaves=leaves, min_child_samples=least, subsample=0.8,
+                                 subsample_freq=1, colsample_bytree=0.6, verbose=-1, n_jobs=4)
+
+    def auc(setting):
+        guess = np.zeros(len(X))
+        for tr, va in GroupKFold(4).split(X, groups=log.robot):
+            guess[va] = make(*setting).fit(X.iloc[tr], y[tr]).predict(X.iloc[va])
+        return roc_auc_score(log.arrived, guess)
+
+    best = max([(lv, n, m) for lv in (4, 7, 15, 31) for n in (300, 800, 1500) for m in (20, 60)], key=auc)
+    print("LightGBM leaves, trees, smallest leaf:", best, flush=True)
+    return lambda: make(*best)
 
 
 def methods(name, robots, pool, log_robots=None):
@@ -58,7 +73,7 @@ def methods(name, robots, pool, log_robots=None):
     if base in ("tabpfn", "fast", "lgb"):
         log = pd.concat([pd.read_parquet(p) for p in sorted(Path().glob(FLEET))], ignore_index=True)
         log = log[log.robot.isin(log.robot.unique()[:log_robots])]
-        make = lightgbm if base == "lgb" else lambda: Hosted({"tabpfn": "v4_default", "fast": "v3.5-fast_default"}[base])
+        make = tuned_lightgbm(log) if base == "lgb" else lambda: Hosted({"tabpfn": "v4_default", "fast": "v3.5-fast_default"}[base])
         memory = next((o for o in options if o in ("rows", "gap")), "none")
         return search.Table(make, log, pool, memory, feel="numb" not in options)
     df, _ = search.load()
