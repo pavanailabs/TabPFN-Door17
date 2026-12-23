@@ -29,7 +29,7 @@ def controller(a):
     model = {"lgb": lambda: c.lightgbm(**BIG), "lgb-small": lambda: c.lightgbm(**SMALL), "tabpfn": c.tabpfn,
              "tabpfn4": lambda: c.tabpfn("v4_default")}[a.arm]()
     new = dict(new_logs=f"data/{a.change}.parquet", new_trips=a.new_trips, keep_old=not a.new_only, draw=a.draw) if a.new_trips else {}
-    return c.Risk(model, a.caution, trips=a.trips, **new)
+    return c.Risk(model, a.caution, trips=a.trips, stick=a.stick, **new)
 
 
 if __name__ == "__main__":
@@ -42,9 +42,12 @@ if __name__ == "__main__":
     ap.add_argument("--new-trips", type=int, default=0)
     ap.add_argument("--new-only", action="store_true")
     ap.add_argument("--draw", type=int, default=0)
+    ap.add_argument("--stick", type=float, default=0.0)
+    ap.add_argument("--logs", default=c.LOGS)
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
-    name = f"{a.arm.replace(':', '-')}_{a.change}_c{a.caution:g}" + (f"_t{a.trips}" if a.trips else "") + \
+    c.LOGS = a.logs
+    name = f"{a.arm.replace(':', '-')}_{a.change}_c{a.caution:g}" + (f"_s{a.stick:g}" if a.stick else "") + (f"_{Path(a.logs).stem}" if a.logs != "data/logs.parquet" else "") + (f"_t{a.trips}" if a.trips else "") + \
         (f"_n{a.new_trips}{'only' if a.new_only else ''}d{a.draw}" if a.new_trips else "")
     out = Path("results") / a.set / name
     if (out / "trips.parquet").exists():

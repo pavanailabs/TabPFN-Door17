@@ -28,8 +28,11 @@ CANDIDATES = candidates()
 BUDGETS = [c["budget"] for c in CANDIDATES]
 
 
-def load_logs(path="data/logs.parquet", trips=None):
-    df = pd.read_parquet(path)
+LOGS = "data/logs.parquet"
+
+
+def load_logs(path=None, trips=None):
+    df = pd.read_parquet(path or LOGS)
     if trips:
         df = df[df.trip.isin(df.trip.unique()[:trips])]
     return df[[c for c in df if c not in NOT_FEATURES + ACTIONS] + ACTIONS], df
@@ -66,7 +69,7 @@ class Risk:
     Picks the lowest expected cost in seconds, then asks again half a second later.
     """
 
-    def __init__(self, model, caution=1.0, trips=None, drop=(), new_logs=None, new_trips=0, keep_old=True, draw=0):
+    def __init__(self, model, caution=1.0, trips=None, drop=(), new_logs=None, new_trips=0, keep_old=True, draw=0, stick=0.0):
         X, df = load_logs(trips=trips)
         y = df.lost
         if new_logs:  # a few trips on the changed robot, marked as such
@@ -77,7 +80,7 @@ class Risk:
             y = pd.concat([y] * keep_old + [dn.lost[mine]], ignore_index=True)
         self.cols = [c for c in X if c not in drop]
         model.fit(X[self.cols], y)
-        self.model, self.caution = model, caution
+        self.model, self.caution, self.stick, self.last = model, caution, stick, {}
         self.commands = pd.DataFrame(CANDIDATES)
         self.risks = []
 
@@ -88,7 +91,12 @@ class Risk:
         X[ACTIONS] = np.tile(self.commands[ACTIONS].to_numpy(), (len(rows), 1))
         p = self.model.predict_proba(X[self.cols])[:, 1].reshape(-1, n)
         eta = np.array([r["eta"] for r in rows])
-        best = (eta + self.caution * PENALTY * p).argmin(1)
+        cost = eta + self.caution * PENALTY * p
+        for i, r in enumerate(rows):  # changing gait is itself a jolt: only do it when it is worth it
+            if r["site"] in self.last:
+                cost[i, self.last[r["site"]]] -= self.stick
+        best = cost.argmin(1)
+        self.last = {r["site"]: j for r, j in zip(rows, best)}
         return [CANDIDATES[j] | {"risk": float(p[i, j])} for i, j in enumerate(best)]
 
 

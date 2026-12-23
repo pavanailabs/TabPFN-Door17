@@ -17,7 +17,7 @@ def _worker(pipe, seeds, budgets, change):
 
     def look(trip, sensors, tables):
         here = trip.route.at(trip.seen_s)
-        return sensors.row() | {"eta": tables[:, here], "_true_grip": course.grip_under(trip.robot.world, trip.robot.data.qpos[0])}
+        return sensors.row() | {"site": trip.robot.world.seed, "eta": tables[:, here], "_true_grip": course.grip_under(trip.robot.world, trip.robot.data.qpos[0])}
 
     for seed in seeds:
         world, route = course.sample_site(seed, **change)
