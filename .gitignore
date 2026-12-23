@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+.DS_Store
+.claude/
+data/
+cache/
+third_party/downloads/
+*.log
