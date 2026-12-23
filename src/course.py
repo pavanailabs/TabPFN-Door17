@@ -109,7 +109,7 @@ class Delivery:
 def place(robot):
     """Put the parcel on the tray of a standing robot and start the clock."""
     d, r = robot.data, robot.rot()
-    d.qpos[-7:-4] = d.xpos[robot.trunk] + r @ np.array([0, 0, TRAY_Z + 0.005 + robot.world.parcel_size[2]])
+    d.qpos[-7:-4] = d.xpos[robot.trunk] + r @ np.array([robot.world.load_x, 0, TRAY_Z + 0.005 + robot.world.parcel_size[2]])
     d.qpos[-4:] = d.qpos[3:7]
     d.qvel[-6:-3] = d.qvel[:3]
     d.qvel[-3:] = 0

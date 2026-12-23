@@ -74,6 +74,8 @@ class World:
     tray_friction: float = 0.4
     lip: float = 0.0  # tray edge height, m
     motor: float = 1.0  # motor strength
+    weak_leg: tuple = ()  # (leg name, strength), e.g. ("FL", 0.4)
+    load_x: float = 0.0  # where the parcel is put on the tray, m
     seed: int = 0
 
 
@@ -140,6 +142,10 @@ class Robot:
         self.vadr = np.array([m.joint(n).dofadr[0] for n in JOINTS])
         self.aid = np.array([m.actuator(n).id for n in JOINTS])
         self.feet = np.array([m.geom(leg).id for leg in LEGS])
+        self.strength = np.full(12, world.motor)
+        if world.weak_leg:
+            leg = LEGS.index(world.weak_leg[0])
+            self.strength[3 * leg : 3 * leg + 3] *= world.weak_leg[1]
         self.trunk, self.parcel = m.body("trunk").id, m.body("parcel").id
         self.reset()
 
@@ -206,7 +212,7 @@ class Robot:
             self.err = [q - (self.lag[0] + Q0)] + self.err[:2]
             self.vel = [v] + self.vel[:2]
             x = np.stack(self.err + self.vel, axis=1).astype(np.float32)
-            self.torque = np.clip(MOTOR(x)[:, 0] * self.world.motor, -TORQUE_LIMIT, TORQUE_LIMIT)
+            self.torque = np.clip(MOTOR(x)[:, 0] * self.strength, -TORQUE_LIMIT, TORQUE_LIMIT)
             d.ctrl[self.aid] = self.torque
             for _ in range(PHYSICS_STEPS):
                 mujoco.mj_step(self.model, d)
