@@ -44,7 +44,8 @@ def film(seed, weak_leg, gait, out, size=(960, 540), fps=25, hold=1.2):
     def shoot(trip, marching=False):
         data, model = trip.robot.data, trip.robot.model
         if "renderer" not in state:
-            paint(model, weak_leg[0])
+            if weak_leg:
+                paint(model, weak_leg[0])
             state["renderer"] = mujoco.Renderer(model, size[1], size[0])
             state["camera"] = cam = mujoco.MjvCamera()
             cam.distance, cam.elevation, cam.azimuth = 2.0, -18, 125
