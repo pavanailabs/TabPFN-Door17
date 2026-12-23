@@ -2,9 +2,9 @@
 .venv/
 __pycache__/
 .DS_Store
-.claude/
 data/logs*.parquet
 data/rimless.parquet
 cache/
 third_party/downloads/
 *.log
+demo.mp4
