@@ -41,7 +41,7 @@ def corner(radius, degrees):
 
 
 def s_route(radius=0.7):
-    return Route([(2.5, 0), corner(radius, 90), (1.5, 0), corner(radius, -90), (2.5, 0)])
+    return Route([(3.5, 0), corner(radius, 90), (2.0, 0), corner(radius, -90), (3.0, 0)])
 
 
 def wrap(a):
@@ -68,6 +68,10 @@ class Delivery:
         cmd[2] = np.clip(self.v * rt.k[i] + 3.0 * head - 2.0 * self.cross, -4, 4)
         r.step(cmd)
         self.s, self.cross = rt.locate(r.data.qpos[:2], self.s)
+
+    def follow(self, plan, **gait):
+        left = self.route.length - self.s
+        self.step(plan[self.route.at(self.s + 0.1)] if left > 0.05 else 0.0, **gait)
 
     def status(self):
         r = self.robot
@@ -105,15 +109,22 @@ def speed_plan(route, vmax, grip):
 
 def planned_trip(world, route, vmax, grip, **gait):
     trip = Delivery(world, route)
-    plan = speed_plan(route, vmax, grip)
     while (end := trip.status()) is None:
-        v = plan[route.at(trip.s + 0.1)]
-        trip.step(v if route.length - trip.s > 0.05 else 0.0, **gait)
+        trip.follow(speed_plan(route, vmax, grip), **gait)
     return end, trip.robot.t, trip.s
 
 
-def sample_world(rng, seed=0, grip=(0.05, 1.0)):
-    mu = float(np.exp(rng.uniform(*np.log(grip))))
-    return World(floor=[(BAY, 0.8, "concrete"), (12, mu, "ice" if mu < 0.2 else "wet" if mu < 0.45 else "concrete")],
-                 slope=float(rng.uniform(-2, 2)), parcel_mass=float(rng.uniform(0.5, 4.0)),
-                 tray_friction=float(rng.uniform(0.2, 0.6)), lip=0.01, motor=float(rng.uniform(0.85, 1.0)), seed=seed)
+ICE, WET, DRY = (0.10, 0.20), (0.20, 0.45), (0.45, 1.0)
+
+
+def look(mu):
+    return "ice" if mu < ICE[1] else "wet" if mu < WET[1] else "concrete"
+
+
+def sample_world(rng, seed=0, grip=(0.10, 1.0)):
+    """A random site: one or two floors, a slight slope, and a parcel."""
+    mus = [float(m) for m in np.exp(rng.uniform(*np.log(grip), 2 if rng.random() < 0.4 else 1))]
+    floor = [(BAY, 0.8, "concrete"), (float(rng.uniform(1.0, 3.0)), mus[0], look(mus[0])), (12.0, mus[-1], look(mus[-1]))]
+    return World(floor=floor, slope=float(rng.uniform(-2, 2)), parcel_mass=float(rng.uniform(0.5, 4.0)),
+                 parcel_size=(0.09, 0.07, float(rng.uniform(0.05, 0.12))), tray_friction=float(rng.uniform(0.2, 0.6)),
+                 lip=0.01, motor=float(rng.uniform(0.85, 1.0)), seed=seed)
