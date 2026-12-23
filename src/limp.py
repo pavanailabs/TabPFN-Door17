@@ -51,6 +51,12 @@ def trial(gait, seed, weak_leg=()):
     return out | dict(zip([f"sag_{j}" for j in JOINT], trip.march))
 
 
+def march(seed, weak_leg=()):
+    """What the robot feels in one second of marching on the spot, before it is given the parcel."""
+    world, route = course.sample_site(seed, grip=(0.25, 1.0), weak_leg=weak_leg)
+    return dict(zip([f"sag_{j}" for j in JOINT], course.Delivery(world, route).march))
+
+
 def _cell(job):
     robot, g, k, gait = job
     weak = injury(robot) if robot >= 0 else ()

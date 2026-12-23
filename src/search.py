@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 import course
-from limp import GAIT, JOINT, KNOBS, injury, trial
+from limp import GAIT, JOINT, KNOBS, injury, march, trial
 
 warnings.filterwarnings("ignore")
 LO, HI = np.array(list(KNOBS.values())).T
@@ -86,52 +86,54 @@ class GaussianProcess:
 SAG = [f"sag_{j}" for j in JOINT]
 
 
-def remember(past):
-    """Everything a robot knows from its own trips so far, as one row: how its joints sagged, what it tried last, what worked best."""
-    out = {"trips_so_far": len(past)}
-    if not past:
-        return out | dict.fromkeys([f"felt_{s}" for s in SAG] + [f"last_{g}" for g in GAIT] + [f"best_{g}" for g in GAIT] + ["last_score", "best_score"], np.nan)
-    marks = [score(p["arrived"], p["done"]) for p in past]
-    best, last = past[int(np.argmax(marks))], past[-1]
-    out |= {f"felt_{s}": float(np.nanmean([p[s] for p in past])) for s in SAG}
-    out |= {f"last_{g}": last[g] for g in GAIT} | {"last_score": float(marks[-1])}
-    return out | {f"best_{g}": best[g] for g in GAIT} | {"best_score": float(max(marks))}
-
-
-def lessons(log, orders=2, seed=0):
-    """Turn other robots' logs into examples of: knowing this much, trying that gait, how did it go?"""
-    rng, rows, y = np.random.default_rng(seed), [], []
-    for _, d in log.groupby("robot"):
-        trips = d.to_dict("records")
-        for _ in range(orders):
-            order = [trips[i] for i in rng.permutation(len(trips))]
-            for k, t in enumerate(order):
-                rows.append(remember(order[:k]) | {g: t[g] for g in GAIT} | {"route_m": t["route_m"], "bends": t["bends"]})
-                y.append(score(t["arrived"], t["done"]))
-    return pd.DataFrame(rows), np.array(y)
-
-
 class Table:
-    """One table for the whole fleet: every robot asks the same model about every candidate gait."""
+    """One table of past trips: how the joints sagged, the gait, the route, how it went.
 
-    def __init__(self, model, log, pool, drop=()):
-        X, y = lessons(log)
-        self.cols = [c for c in X if not c.startswith(tuple(drop) or "\0")]
-        model.fit(X[self.cols], y)
-        self.model, self.pool = model, pool[GAIT]
+    memory: what a robot does with its own trips so far. "none" ignores them, "rows" adds them to the
+    table, "gap" corrects the table's guess near gaits it has tried by how far off the guess was.
+    """
 
-    def pick_all(self, past, routes):
-        n, robots = len(self.pool), list(past)
-        known = pd.DataFrame([remember(past[r]) | routes[r] for r in robots])
-        X = known.loc[np.repeat(np.arange(len(robots)), n)].reset_index(drop=True)
+    def __init__(self, make_model, log, pool, memory="none", feel=True, explore=0.0):
+        self.cols = GAIT + (SAG if feel else []) + ["route_m", "bends"]
+        self.make_model, self.pool, self.memory, self.explore = make_model, pool[GAIT], memory, explore
+        self.log = log[self.cols].assign(y=score(log.arrived, log.done))
+        self.model = self._fit(self.log)
+        self.guess = {}
+        d = np.sqrt(((unit(pool)[:, None] - unit(pool)[None]) ** 2).sum(-1)) / 0.4
+        self.K = 0.25**2 * (1 + np.sqrt(5) * d + 5 * d**2 / 3) * np.exp(-np.sqrt(5) * d)
+
+    def _fit(self, table):
+        model = self.make_model()
+        model.fit(table[self.cols], table.y.to_numpy())
+        return model
+
+    def pick_all(self, past, now):
+        """past[robot]: its own trips. now[robot]: today's route and how the joints sag today."""
+        n, robots = len(self.pool), list(now)
+        if self.memory == "rows" and any(past.values()):
+            own = pd.DataFrame([t for r in robots for t in past[r]])
+            self.model = self._fit(pd.concat([self.log, own[self.cols].assign(y=score(own.arrived, own.done))], ignore_index=True))
+        X = pd.DataFrame([now[r] for r in robots]).loc[np.repeat(np.arange(len(robots)), n)].reset_index(drop=True)
         X[GAIT] = np.tile(self.pool.to_numpy(), (len(robots), 1))
-        guess = np.asarray(self.model.predict(X[self.cols])).reshape(-1, n)
-        return {r: int(g) for r, g in zip(robots, guess.argmax(1))}
+        guess = np.concatenate([np.asarray(self.model.predict(X[self.cols].iloc[i:i + 6144])) for i in range(0, len(X), 6144)])
+        picks = {}
+        for r, q in zip(robots, guess.reshape(-1, n)):
+            if self.memory == "gap" and past[r]:
+                g = np.array([t["gait"] for t in past[r]])
+                off = np.array([score(t["arrived"], t["done"]) - t["guess"] for t in past[r]])
+                q = q + self.K[:, g] @ np.linalg.solve(self.K[np.ix_(g, g)] + 0.35**2 * np.eye(len(g)), off)
+            picks[r] = int(q.argmax())
+        self.guess = {r: float(q[picks[r]]) for r, q in zip(robots, guess.reshape(-1, n))}
+        return picks
 
 
 def _trial(job):
     gait, seed, weak = job
     return trial(gait, seed, weak)
+
+
+def _march(job):
+    return march(*job)
 
 
 def live(robots, method, pool, trips, executor, first_seed=8_000_000):
@@ -140,12 +142,14 @@ def live(robots, method, pool, trips, executor, first_seed=8_000_000):
     for k in range(trips):
         seeds = {r: first_seed + 1000 * r + k for r in robots}
         if isinstance(method, Table):
-            picks = method.pick_all(past, {r: route_facts(seeds[r]) for r in robots})
+            felt = executor.map(_march, [(seeds[r], injury(r)) for r in robots], chunksize=4)
+            picks = method.pick_all(past, {r: route_facts(seeds[r]) | f for r, f in zip(robots, felt)})
         else:
             picks = {r: method[r].pick([(p["gait"], p["arrived"], p["done"]) for p in past[r]]) for r in robots}
         for r, out in zip(robots, executor.map(_trial, [(gaits[picks[r]], seeds[r], injury(r)) for r in robots])):
-            past[r].append(out | gaits[picks[r]] | {"gait": picks[r]})
-            rows.append(dict(robot=r, trip=k, gait=picks[r]) | out)
+            guess = method.guess[r] if isinstance(method, Table) else np.nan
+            past[r].append(out | gaits[picks[r]] | {"gait": picks[r], "guess": guess})
+            rows.append(dict(robot=r, trip=k, gait=picks[r], guess=guess) | out)
     return pd.DataFrame(rows)
 
 

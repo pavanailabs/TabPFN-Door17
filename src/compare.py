@@ -16,8 +16,8 @@ import limp
 import search
 
 warnings.filterwarnings("ignore")
-SETS = {"dev": range(0, 24), "test": range(100, 160)}
-FLEET = "data/fleet.parquet"
+SETS = {"dev": range(200, 296), "test": range(3000, 3200)}  # robots 0-23 are the sweep, 1000-2199 the fleet
+FLEET = "data/fleet_*.parquet"
 
 
 class Hosted:
@@ -47,20 +47,20 @@ class Hosted:
 
 
 def lightgbm():
+    """Settings picked by cross-validation over the fleet's robots."""
     import lightgbm as lgb
-    return lgb.LGBMRegressor(n_estimators=400, learning_rate=0.03, num_leaves=15, min_child_samples=20, subsample=0.8,
-                             subsample_freq=1, colsample_bytree=0.8, verbose=-1, n_jobs=4)
+    return lgb.LGBMRegressor(n_estimators=1500, learning_rate=0.02, num_leaves=31, min_child_samples=60, subsample=0.8,
+                             subsample_freq=1, colsample_bytree=0.6, verbose=-1, n_jobs=4)
 
 
 def methods(name, robots, pool, log_robots=None):
-    log = pd.read_parquet(FLEET)
-    if log_robots:
+    base, *options = name.split("-")  # e.g. tabpfn, fast-rows, lgb-numb
+    if base in ("tabpfn", "fast", "lgb"):
+        log = pd.concat([pd.read_parquet(p) for p in sorted(Path().glob(FLEET))], ignore_index=True)
         log = log[log.robot.isin(log.robot.unique()[:log_robots])]
-    drop = ("felt_",) if name.endswith("-numb") else ()
-    base = name.removesuffix("-numb")
-    if base in ("tabpfn", "tabpfn-fast", "lgb"):
-        model = lightgbm() if base == "lgb" else Hosted({"tabpfn": "v4_default", "tabpfn-fast": "v3.5-fast_default"}[base])
-        return search.Table(model, log, pool, drop)
+        make = lightgbm if base == "lgb" else lambda: Hosted({"tabpfn": "v4_default", "fast": "v3.5-fast_default"}[base])
+        memory = next((o for o in options if o in ("rows", "gap")), "none")
+        return search.Table(make, log, pool, memory, feel="numb" not in options)
     df, _ = search.load()
     df["score"] = search.score(df.arrived, df.done)
     out = {}
@@ -68,7 +68,7 @@ def methods(name, robots, pool, log_robots=None):
         mean = df[df.robot != r].groupby("gait").score.mean().sort_index().to_numpy()
         out[r] = {"usual": lambda: search.Usual(), "robust": lambda: search.Robust(mean), "random": lambda: search.RandomSearch(len(pool), r),
                   "list": lambda: search.FleetOrder(mean), "gp": lambda: search.GaussianProcess(search.unit(pool), mean),
-                  "gp-cold": lambda: search.GaussianProcess(search.unit(pool), np.full(len(pool), df.score.mean()))}[base]()
+                  "cold": lambda: search.GaussianProcess(search.unit(pool), np.full(len(pool), df.score.mean()))}[base]()
     return out
 
 
