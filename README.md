@@ -163,8 +163,9 @@ arms used about 6.5 million TabPFN tokens. Everything except TabPFN-4 ran on a M
 
 Cully, Clune, Tarapore and Mouret, [Robots that can adapt like
 animals](https://arxiv.org/abs/1407.3501) (Nature, 2015): a damaged robot recovers by trial
-and error over a map of behaviours. The Gaussian-process search in the table is a simple
-version of that idea on our gaits. Here the choice is made before the first trip, from what
+and error over a map of behaviours. The Gaussian-process search in
+[`results/report.md`](results/report.md) (67.1% delivered) is a simple version of that idea on our
+gaits. Here the choice is made before the first trip, from what
 the joints feel and what happened to other robots.
 
 ## Licence
